@@ -1,12 +1,13 @@
 # Stock Streaming Pipeline - Configuration
 
-# Stock tickers to track
+# Stock tickers to track (Indian stocks — NSE)
+# .NS = National Stock Exchange, .BO = Bombay Stock Exchange
 tickers:
-  - AAPL
-  - GOOGL
-  - MSFT
-  - AMZN
-  - TSLA
+  - RELIANCE.NS
+  - TCS.NS
+  - INFY.NS
+  - HDFCBANK.NS
+  - ICICIBANK.NS
 
 # How often to pull prices (in seconds)
 poll_interval: 10

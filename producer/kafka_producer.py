@@ -89,7 +89,8 @@ def fetch_stock_prices(tickers: list[str]) -> list[dict]:
                 "source": "yfinance",
             }
             records.append(record)
-            logger.info(f"{ticker}: ${record['price']}")
+            symbol = "₹" if record["currency"] == "INR" else "$"
+            logger.info(f"{ticker}: {symbol}{record['price']}")
 
         except Exception as e:
             logger.warning(f"Failed to fetch {ticker}: {e}")

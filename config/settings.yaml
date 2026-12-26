@@ -1,0 +1,28 @@
+# Stock Streaming Pipeline - Configuration
+
+# Stock tickers to track
+tickers:
+  - AAPL
+  - GOOGL
+  - MSFT
+  - AMZN
+  - TSLA
+
+# How often to pull prices (in seconds)
+poll_interval: 10
+
+# Kafka settings
+kafka:
+  bootstrap_servers: "localhost:9092"
+  topic: "raw-stock-prices"
+  # For Confluent Cloud, uncomment and fill these:
+  # bootstrap_servers: "your-cluster.confluent.cloud:9092"
+  # security_protocol: "SASL_SSL"
+  # sasl_mechanism: "PLAIN"
+  # sasl_username: "your-api-key"
+  # sasl_password: "your-api-secret"
+
+# Data source
+source:
+  provider: "yfinance"   # options: yfinance, alpha_vantage
+  # alpha_vantage_api_key: "your-key-here"

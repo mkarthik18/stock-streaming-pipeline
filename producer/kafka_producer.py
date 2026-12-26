@@ -1,0 +1,148 @@
+"""
+Stock Price Kafka Producer
+--------------------------
+Pulls live stock prices using yfinance and pushes them to a Kafka topic.
+
+Usage:
+    python kafka_producer.py
+    python kafka_producer.py --config ../config/settings.yaml
+"""
+
+import json
+import time
+import logging
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+import yfinance as yf
+from confluent_kafka import Producer
+
+# --- Logging setup ---
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-5s | %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger("stock-producer")
+
+
+def load_config(config_path: str = None) -> dict:
+    """Load settings from YAML config file."""
+    if config_path is None:
+        config_path = Path(__file__).parent.parent / "config" / "settings.yaml"
+
+    with open(config_path, "r") as f:
+        return yaml.safe_load(f)
+
+
+def create_kafka_producer(kafka_config: dict) -> Producer:
+    """Create and return a Kafka producer."""
+    producer_config = {
+        "bootstrap.servers": kafka_config["bootstrap_servers"],
+    }
+
+    # Add Confluent Cloud auth if present
+    if kafka_config.get("security_protocol"):
+        producer_config.update({
+            "security.protocol": kafka_config["security_protocol"],
+            "sasl.mechanisms": kafka_config["sasl_mechanism"],
+            "sasl.username": kafka_config["sasl_username"],
+            "sasl.password": kafka_config["sasl_password"],
+        })
+
+    return Producer(producer_config)
+
+
+def delivery_callback(err, msg):
+    """Called once for each message produced to indicate delivery result."""
+    if err is not None:
+        logger.error(f"Message delivery failed: {err}")
+    else:
+        logger.debug(f"Delivered to {msg.topic()} [{msg.partition()}] @ {msg.offset()}")
+
+
+def fetch_stock_prices(tickers: list[str]) -> list[dict]:
+    """
+    Fetch current stock prices for the given tickers.
+    Returns a list of price records.
+    """
+    records = []
+    pull_time = datetime.now(timezone.utc).isoformat()
+
+    for ticker in tickers:
+        try:
+            stock = yf.Ticker(ticker)
+            info = stock.fast_info
+
+            record = {
+                "ticker": ticker,
+                "price": round(float(info.last_price), 4),
+                "previous_close": round(float(info.previous_close), 4),
+                "open": round(float(info.open), 4),
+                "day_high": round(float(info.day_high), 4),
+                "day_low": round(float(info.day_low), 4),
+                "volume": int(info.last_volume),
+                "market_cap": int(info.market_cap) if info.market_cap else None,
+                "currency": info.currency,
+                "pulled_at_utc": pull_time,
+                "source": "yfinance",
+            }
+            records.append(record)
+            logger.info(f"{ticker}: ${record['price']}")
+
+        except Exception as e:
+            logger.warning(f"Failed to fetch {ticker}: {e}")
+
+    return records
+
+
+def run_producer(config: dict):
+    """Main loop — fetch prices and push to Kafka on a schedule."""
+    tickers = config["tickers"]
+    poll_interval = config["poll_interval"]
+    topic = config["kafka"]["topic"]
+
+    producer = create_kafka_producer(config["kafka"])
+
+    logger.info(f"Starting producer for {len(tickers)} tickers")
+    logger.info(f"Kafka topic: {topic}")
+    logger.info(f"Poll interval: {poll_interval}s")
+    logger.info("-" * 50)
+
+    try:
+        while True:
+            records = fetch_stock_prices(tickers)
+
+            for record in records:
+                # Use ticker as the Kafka message key
+                # This ensures all messages for AAPL go to the same partition
+                producer.produce(
+                    topic=topic,
+                    key=record["ticker"],
+                    value=json.dumps(record),
+                    callback=delivery_callback,
+                )
+
+            # Wait for all messages to be delivered
+            producer.flush()
+
+            logger.info(f"Pushed {len(records)} records → waiting {poll_interval}s\n")
+            time.sleep(poll_interval)
+
+    except KeyboardInterrupt:
+        logger.info("Stopping producer (Ctrl+C)")
+    finally:
+        producer.flush()
+        logger.info("Producer stopped cleanly.")
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Stock Price Kafka Producer")
+    parser.add_argument("--config", type=str, help="Path to settings.yaml")
+    args = parser.parse_args()
+
+    config = load_config(args.config)
+    run_producer(config)

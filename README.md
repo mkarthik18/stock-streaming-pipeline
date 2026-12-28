@@ -61,15 +61,32 @@ python kafka_producer.py
 - Confluent Cloud: open the topic's messages in the Confluent website.
 - Local Kafka: open http://localhost:8080 in your browser.
 
+### 6. Check the Bronze table (Docker setup only)
+`docker compose up -d` also starts `spark-bronze`, which saves every Kafka message
+to a Delta Lake table in `data/bronze/stock_prices` every 30 seconds.
+```bash
+cd infra
+docker compose exec spark-bronze spark-submit /app/show_bronze.py
+```
+
+To start over, delete the Kafka messages and the `data/` folder together. Spark
+remembers its position in Kafka, so clearing only one of them breaks the job:
+```bash
+cd infra
+docker compose down -v
+rm -rf ../data
+```
+
 ## Project Structure
 
 ```
 stock-streaming-pipeline/
 ├── producer/          # Kafka producer (pulls stock prices)
-├── streaming/         # Spark Structured Streaming jobs (coming next)
+├── streaming/         # Spark Structured Streaming jobs (Bronze done)
 ├── dashboard/         # Streamlit dashboard (coming soon)
 ├── config/            # YAML configuration
-├── infra/             # Docker Compose for local Kafka
+├── infra/             # Docker Compose for Kafka and Spark
+├── data/              # Delta Lake tables (created by Spark, ignored by git)
 └── tests/             # Unit tests
 ```
 

@@ -27,6 +27,11 @@ services:
       - kafka-data:/var/lib/kafka/data
     # Give Kafka time to save its data and sign off from ZooKeeper
     stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/localhost/9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
@@ -49,6 +54,23 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
+
+  # Saves every Kafka message to a Delta Lake table in the data/ folder
+  spark-bronze:
+    build: ../streaming
+    container_name: spark-bronze
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_TOPIC: raw-stock-prices
+    volumes:
+      - ../streaming:/app:ro
+      - ../data:/data
+    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "/app/bronze_stream.py"]
+    # Retries if the topic doesn't exist yet (the producer creates it)
+    restart: on-failure
 
 # Named volumes keep topics and messages after "docker compose down".
 # Kafka and ZooKeeper data must stay together: "docker compose down -v" deletes both.

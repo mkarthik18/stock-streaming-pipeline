@@ -73,6 +73,17 @@ services:
     # Bronze fails until the topic exists (the producer creates it), so retry
     restart: on-failure
 
+  # Live prices and charts at http://localhost:8501
+  dashboard:
+    build: ../dashboard
+    image: stock-pipeline-dashboard
+    container_name: dashboard
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ../dashboard:/app:ro
+      - ../data:/data:ro
+
 # Named volumes keep topics and messages after "docker compose down".
 # Kafka and ZooKeeper data must stay together: "docker compose down -v" deletes both.
 volumes:

@@ -82,6 +82,11 @@ docker compose exec spark spark-submit /app/show_gold.py
 Candles only cover times when the producer was running. Daily candles use Yahoo's own
 day figures, so they are complete if it was running at the market close.
 
+### 7. Open the dashboard (Docker setup only)
+Open http://localhost:8501 for live prices and minute, daily and weekly candles.
+It refreshes every 15 seconds.
+
+### Starting over
 To start over, delete the Kafka messages and the `data/` folder together. Spark
 remembers its position in Kafka, so clearing only one of them breaks the job:
 ```bash
@@ -96,9 +101,9 @@ rm -rf ../data
 stock-streaming-pipeline/
 ├── producer/          # Kafka producer (pulls stock prices)
 ├── streaming/         # Spark Structured Streaming jobs
-├── dashboard/         # Streamlit dashboard (coming soon)
+├── dashboard/         # Streamlit dashboard
 ├── config/            # YAML configuration
-├── infra/             # Docker Compose for Kafka and Spark
+├── infra/             # Docker Compose for Kafka, Spark and the dashboard
 ├── data/              # Delta Lake tables (created by Spark, ignored by git)
 └── tests/             # Unit tests
 ```

@@ -5,6 +5,8 @@ from pyspark.sql import SparkSession
 # /data in the container is the project's data/ folder
 BRONZE_TABLE = "/data/bronze/stock_prices"
 BRONZE_CHECKPOINT = "/data/checkpoints/bronze_stock_prices"
+SILVER_TABLE = "/data/silver/stock_prices"
+SILVER_CHECKPOINT = "/data/checkpoints/silver_stock_prices"
 
 
 def create_spark(app_name: str) -> SparkSession:

@@ -3,16 +3,6 @@
 
 version: "3.8"
 
-# Settings shared by the Spark jobs
-x-spark: &spark
-  build: ../streaming
-  image: stock-pipeline-spark
-  volumes:
-    - ../streaming:/app:ro
-    - ../data:/data
-  # Bronze fails until the topic exists (the producer creates it), so retry
-  restart: on-failure
-
 services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -65,25 +55,23 @@ services:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
 
-  # Bronze: saves every Kafka message, unchanged, to a Delta Lake table in data/
-  spark-bronze:
-    <<: *spark
-    container_name: spark-bronze
+  # Streams Kafka into the Bronze, Silver and Gold Delta Lake tables in data/
+  spark:
+    build: ../streaming
+    image: stock-pipeline-spark
+    container_name: spark
     depends_on:
       kafka:
         condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: raw-stock-prices
-    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "/app/bronze_stream.py"]
-
-  # Silver: turns Bronze into clean columns, without bad or repeated quotes
-  spark-silver:
-    <<: *spark
-    container_name: spark-silver
-    depends_on:
-      - spark-bronze
-    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "/app/silver_stream.py"]
+    volumes:
+      - ../streaming:/app:ro
+      - ../data:/data
+    command: ["/opt/spark/bin/spark-submit", "--master", "local[2]", "--driver-memory", "1g", "/app/pipeline.py"]
+    # Bronze fails until the topic exists (the producer creates it), so retry
+    restart: on-failure
 
 # Named volumes keep topics and messages after "docker compose down".
 # Kafka and ZooKeeper data must stay together: "docker compose down -v" deletes both.

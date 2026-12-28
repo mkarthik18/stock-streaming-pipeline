@@ -2,7 +2,7 @@
 Prints a summary of the Bronze table.
 
 Usage (from the infra folder):
-    docker compose exec spark-bronze spark-submit /app/show_bronze.py
+    docker compose exec spark spark-submit /app/show_bronze.py
 """
 
 from pyspark.sql.functions import col, get_json_object

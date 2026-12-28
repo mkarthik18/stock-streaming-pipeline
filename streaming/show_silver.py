@@ -2,7 +2,7 @@
 Prints a summary of the Silver table and what was left out of it.
 
 Usage (from the infra folder):
-    docker compose exec spark-silver spark-submit /app/show_silver.py
+    docker compose exec spark spark-submit /app/show_silver.py
 """
 
 from pyspark.sql.functions import col
@@ -14,7 +14,6 @@ from spark_session import BRONZE_TABLE, SILVER_TABLE, create_spark
 def main():
     spark = create_spark("show-silver")
     spark.sparkContext.setLogLevel("ERROR")
-    spark.conf.set("spark.sql.shuffle.partitions", "2")
 
     parsed = parse_quotes(spark.read.format("delta").load(BRONZE_TABLE)).cache()
     silver = spark.read.format("delta").load(SILVER_TABLE).cache()

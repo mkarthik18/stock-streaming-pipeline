@@ -62,17 +62,25 @@ python kafka_producer.py
 - Local Kafka: open http://localhost:8080 in your browser.
 
 ### 6. Check the Delta Lake tables (Docker setup only)
-`docker compose up -d` also starts two Spark jobs that run every 30 seconds:
+`docker compose up -d` also starts a Spark job that refreshes these tables in `data/`
+every 30 seconds:
 
-- `spark-bronze` saves every Kafka message, unchanged, to `data/bronze/stock_prices`.
-- `spark-silver` turns those into typed columns in `data/silver/stock_prices`,
-  leaving out bad records and repeats of the same quote.
+| Layer | Tables | Contents |
+|---|---|---|
+| Bronze | `stock_prices` | Every Kafka message, unchanged |
+| Silver | `stock_prices` | Typed columns, without bad records or repeated quotes |
+| Gold | `latest_prices` | Newest price per stock and its daily change |
+| Gold | `candles_1m`, `candles_1d`, `candles_1w` | Open, high, low, close and volume |
 
 ```bash
 cd infra
-docker compose exec spark-bronze spark-submit /app/show_bronze.py
-docker compose exec spark-silver spark-submit /app/show_silver.py
+docker compose exec spark spark-submit /app/show_bronze.py
+docker compose exec spark spark-submit /app/show_silver.py
+docker compose exec spark spark-submit /app/show_gold.py
 ```
+
+Candles only cover times when the producer was running. Daily candles use Yahoo's own
+day figures, so they are complete if it was running at the market close.
 
 To start over, delete the Kafka messages and the `data/` folder together. Spark
 remembers its position in Kafka, so clearing only one of them breaks the job:
@@ -87,7 +95,7 @@ rm -rf ../data
 ```
 stock-streaming-pipeline/
 ├── producer/          # Kafka producer (pulls stock prices)
-├── streaming/         # Spark Structured Streaming jobs (Bronze and Silver done)
+├── streaming/         # Spark Structured Streaming jobs
 ├── dashboard/         # Streamlit dashboard (coming soon)
 ├── config/            # YAML configuration
 ├── infra/             # Docker Compose for Kafka and Spark

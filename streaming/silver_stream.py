@@ -5,22 +5,14 @@ Silver job: turns raw Bronze messages into clean, typed stock quotes.
 - Skips bad records (they stay in Bronze; show_silver.py counts them)
 - Keeps the first copy of a quote and skips later repeats
 
-Runs as the spark-silver service in infra/docker-compose.yml.
+Started by pipeline.py.
 """
-
-import time
-from pathlib import Path
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql.functions import col, current_timestamp, row_number
 
 from silver_rules import QUOTE_COLUMNS, parse_quotes
-from spark_session import (
-    BRONZE_TABLE,
-    SILVER_CHECKPOINT,
-    SILVER_TABLE,
-    create_spark,
-)
+from spark_session import BRONZE_TABLE, SILVER_CHECKPOINT, SILVER_TABLE
 
 
 def create_silver_table(spark: SparkSession):
@@ -56,31 +48,15 @@ def save_batch(batch: DataFrame, batch_id: int):
     """)
 
 
-def wait_for_bronze():
-    """On a first run, Bronze needs a moment to create its table."""
-    while not any(Path(BRONZE_TABLE, "_delta_log").glob("*.json")):
-        print("Waiting for the Bronze table", flush=True)
-        time.sleep(10)
-
-
-def main():
-    wait_for_bronze()
-    spark = create_spark("silver-stock-prices")
-    # The tables are small, so Spark's default of 200 partitions is wasteful
-    spark.conf.set("spark.sql.shuffle.partitions", "2")
+def start_silver(spark: SparkSession):
     create_silver_table(spark)
-
-    query = (
+    print(f"Streaming {BRONZE_TABLE} into {SILVER_TABLE}", flush=True)
+    return (
         spark.readStream.format("delta")
         .load(BRONZE_TABLE)
         .writeStream.foreachBatch(save_batch)
+        .queryName("silver")
         .option("checkpointLocation", SILVER_CHECKPOINT)
         .trigger(processingTime="30 seconds")
         .start()
     )
-    print(f"Streaming {BRONZE_TABLE} into {SILVER_TABLE} every 30 seconds", flush=True)
-    query.awaitTermination()
-
-
-if __name__ == "__main__":
-    main()

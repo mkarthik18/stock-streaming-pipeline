@@ -9,14 +9,18 @@ Usage:
 """
 
 import json
+import os
+import socket
 import time
 import logging
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
 import yfinance as yf
 from confluent_kafka import Producer
+from dotenv import load_dotenv
 
 # --- Logging setup ---
 logging.basicConfig(
@@ -25,6 +29,12 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger("stock-producer")
+
+# Max seconds to wait for Kafka to confirm delivery before moving on
+FLUSH_TIMEOUT = 10
+
+# local_broker.py saves its address here while it is running
+LOCAL_BROKER_FILE = Path(__file__).parent.parent / ".local_broker"
 
 
 def load_config(config_path: str = None) -> dict:
@@ -36,29 +46,61 @@ def load_config(config_path: str = None) -> dict:
         return yaml.safe_load(f)
 
 
-def create_kafka_producer(kafka_config: dict) -> Producer:
-    """Create and return a Kafka producer."""
-    producer_config = {
-        "bootstrap.servers": kafka_config["bootstrap_servers"],
-    }
+def find_local_broker() -> str:
+    """Return the address of the running local_broker.py, or exit if it's down."""
+    try:
+        address = LOCAL_BROKER_FILE.read_text().strip()
+        host, port = address.rsplit(":", 1)
+        socket.create_connection((host, int(port)), timeout=2).close()
+        return address
+    except (OSError, ValueError):
+        raise SystemExit(
+            "The simulated broker isn't running. "
+            "Start it in another terminal: python local_broker.py"
+        )
+
+
+def build_client_config(kafka_config: dict) -> dict:
+    """Build the connection settings shared by the producer and consumer."""
+    servers = kafka_config["bootstrap_servers"]
+    if servers == "simulated":
+        servers = find_local_broker()
+
+    client_config = {"bootstrap.servers": servers}
 
     # Add Confluent Cloud auth if present
     if kafka_config.get("security_protocol"):
-        producer_config.update({
+        # Credentials come from the environment or .env, never settings.yaml
+        load_dotenv(Path(__file__).parent.parent / ".env")
+        api_key = os.getenv("KAFKA_API_KEY")
+        api_secret = os.getenv("KAFKA_API_SECRET")
+        if not api_key or not api_secret:
+            raise SystemExit(
+                "Set KAFKA_API_KEY and KAFKA_API_SECRET in the project's .env file."
+            )
+
+        client_config.update({
             "security.protocol": kafka_config["security_protocol"],
             "sasl.mechanisms": kafka_config["sasl_mechanism"],
-            "sasl.username": kafka_config["sasl_username"],
-            "sasl.password": kafka_config["sasl_password"],
+            "sasl.username": api_key,
+            "sasl.password": api_secret,
         })
 
-    return Producer(producer_config)
+    return client_config
 
 
-def delivery_callback(err, msg):
-    """Called once for each message produced to indicate delivery result."""
+def create_kafka_producer(kafka_config: dict) -> Producer:
+    """Create and return a Kafka producer."""
+    return Producer(build_client_config(kafka_config))
+
+
+def delivery_callback(err, msg, stats: Counter):
+    """Called once per message with its delivery result; tallies it in stats."""
     if err is not None:
+        stats["failed"] += 1
         logger.error(f"Message delivery failed: {err}")
     else:
+        stats["delivered"] += 1
         logger.debug(f"Delivered to {msg.topic()} [{msg.partition()}] @ {msg.offset()}")
 
 
@@ -105,6 +147,10 @@ def run_producer(config: dict):
     topic = config["kafka"]["topic"]
 
     producer = create_kafka_producer(config["kafka"])
+    stats = Counter()
+
+    def on_delivery(err, msg):
+        delivery_callback(err, msg, stats)
 
     logger.info(f"Starting producer for {len(tickers)} tickers")
     logger.info(f"Kafka topic: {topic}")
@@ -114,6 +160,7 @@ def run_producer(config: dict):
     try:
         while True:
             records = fetch_stock_prices(tickers)
+            stats.clear()
 
             for record in records:
                 # Use ticker as the Kafka message key
@@ -122,20 +169,29 @@ def run_producer(config: dict):
                     topic=topic,
                     key=record["ticker"],
                     value=json.dumps(record),
-                    callback=delivery_callback,
+                    callback=on_delivery,
                 )
 
-            # Wait for all messages to be delivered
-            producer.flush()
+            # Wait for delivery. Anything still queued keeps retrying in the
+            # background, so later cycles may count messages from earlier ones.
+            queued = producer.flush(FLUSH_TIMEOUT)
 
-            logger.info(f"Pushed {len(records)} records → waiting {poll_interval}s\n")
+            level = logging.WARNING if stats["failed"] or queued else logging.INFO
+            logger.log(
+                level,
+                f"Delivered {stats['delivered']}, failed {stats['failed']}, "
+                f"still queued {queued} → waiting {poll_interval}s\n",
+            )
             time.sleep(poll_interval)
 
     except KeyboardInterrupt:
         logger.info("Stopping producer (Ctrl+C)")
     finally:
-        producer.flush()
-        logger.info("Producer stopped cleanly.")
+        undelivered = producer.flush(FLUSH_TIMEOUT)
+        if undelivered:
+            logger.warning(f"Producer stopped with {undelivered} undelivered messages.")
+        else:
+            logger.info("Producer stopped cleanly.")
 
 
 if __name__ == "__main__":

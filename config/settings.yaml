@@ -14,14 +14,15 @@ poll_interval: 10
 
 # Kafka settings
 kafka:
-  bootstrap_servers: "localhost:9092"
   topic: "raw-stock-prices"
-  # For Confluent Cloud, uncomment and fill these:
+  # Kafka in Docker, started from infra/docker-compose.yml
+  bootstrap_servers: "localhost:9092"
+  # For the test broker in producer/local_broker.py (no Docker), use this instead:
+  # bootstrap_servers: "simulated"
+  # For Confluent Cloud, use these instead (API key and secret go in .env):
   # bootstrap_servers: "your-cluster.confluent.cloud:9092"
   # security_protocol: "SASL_SSL"
   # sasl_mechanism: "PLAIN"
-  # sasl_username: "your-api-key"
-  # sasl_password: "your-api-secret"
 
 # Data source
 source:
